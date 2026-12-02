@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 """
-대봉개발(daebong-busan.kr) SEO 특화 자동 콘텐츠 발행 엔진 v2.2
+대봉개발(daebong-busan.kr) SEO 특화 자동 콘텐츠 발행 엔진 v2.3
 
-v2.2 수정 사항:
-- 기존 v2.1에서 폴백 원고 생성 시 고정 문구 겹침으로 유사도 검사(0.38)에 걸려
-  발행이 중단되던 버그 수정 (유사도 기준 합리화 + 지역/업종별 문장 다변화)
-- Gemini API 다중 모델 자동 폴백 및 상세 오류 로그 출력 추가
-- 50개 키워드 연속 발행 시에도 중단 없이 안정적으로 동작하도록 검증
+v2.3 수정 사항:
+- Gemini API 응답 지연 시 발생하던 TimeoutError(45초 초과) 미포착 크래시 수정
+  (timeout=60초 확대 + 모든 네트워크/타임아웃 예외 안전 포착 후 다음 모델/로컬 폴백)
+- 50개 키워드 연속 발행 무중단 동작 보장
 """
 
 from __future__ import annotations
@@ -156,7 +155,7 @@ def validate_content_quality(
 
 
 # -----------------------------
-# Gemini API 호출 (다중 모델 자동 탐색 및 폴백)
+# Gemini API 호출 (다중 모델 자동 탐색 및 타임아웃 안전 처리)
 # -----------------------------
 def discover_gemini_models(api_key: str) -> list[str]:
     """API 키에서 사용 가능한 최신 Gemini Flash 모델 후보 목록 반환."""
@@ -206,7 +205,7 @@ def call_gemini_json(prompt: str, api_key: str, model: str) -> dict[str, Any]:
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=45) as resp:
+    with urllib.request.urlopen(req, timeout=60) as resp:
         raw = json.loads(resp.read().decode("utf-8"))
     text = raw["candidates"][0]["content"]["parts"][0]["text"]
     text = re.sub(r"^```json\s*|\s*```$", "", text.strip())
@@ -780,8 +779,8 @@ def main() -> int:
                     err_body = exc.read().decode("utf-8", errors="ignore")[:300]
                     print(f"[WARN] Gemini({model_name}) HTTP {exc.code}: {err_body}")
                     break
-                except (urllib.error.URLError, KeyError, json.JSONDecodeError, ValueError) as exc:
-                    print(f"[WARN] Gemini({model_name}) 오류: {exc}")
+                except Exception as exc:
+                    print(f"[WARN] Gemini({model_name}) 오류({type(exc).__name__}): {exc}")
                     break
             if article is not None:
                 break
